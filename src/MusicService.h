@@ -13,10 +13,10 @@
 
 class MusicService {
 	std::shared_mutex mtx;
-	AudioPlayer player{};
 	MusicRepository musicRepository;
 	std::optional<Song> currentSong{};
 	std::function<void(const SongStatus&)> onSongStatusChange = [](const SongStatus&) {};
+	AudioPlayer player{};
 
 	struct Helper;
 
@@ -43,6 +43,9 @@ public:
 	void setOnSongStatusChange(std::function<void(const SongStatus&)> callback) {
 		std::lock_guard lock(mtx);
 		onSongStatusChange = std::move(callback);
+		if (onSongStatusChange) {
+			onSongStatusChange(determineSongStatus());
+		}
 	}
 
 	Song playNextSong() {

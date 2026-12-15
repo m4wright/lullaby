@@ -33,6 +33,7 @@ enum class SoundEvent {
 struct ma_sound {
 	std::mutex mtx;
 	std::vector<SoundEvent> events;
+	std::vector<std::jthread> callbackThreads;
 	std::atomic<bool> stopped = false;
 };
 
@@ -42,8 +43,13 @@ ma_result ma_sound_init_from_file(ma_engine* engine, const char* path, int, void
 	return MA_SUCCESS;
 }
 void ma_sound_uninit(ma_sound* sound) {
-	std::lock_guard<std::mutex> lock(sound->mtx);
-	sound->events.push_back(SoundEvent::UNINIT);
+	std::vector<std::jthread> callbackThreads;
+	{
+		std::lock_guard<std::mutex> lock(sound->mtx);
+		sound->stopped = true;
+		sound->events.push_back(SoundEvent::UNINIT);
+		callbackThreads.swap(sound->callbackThreads);
+	}
 }
 void ma_sound_start(ma_sound* sound) {
 	std::lock_guard<std::mutex> lock(sound->mtx);
@@ -89,7 +95,7 @@ bool ma_sound_is_playing(const ma_sound* sound) {
 
 typedef void (*ma_sound_end_proc)(void* pUserData, ma_sound* pSound);
 ma_result ma_sound_set_end_callback(ma_sound* sound, ma_sound_end_proc callback, void* userData) {
-	std::thread([=] {
+	sound->callbackThreads.emplace_back([=] {
 		std::this_thread::sleep_for(std::chrono::milliseconds(10));
 		{
 			std::lock_guard<std::mutex> lock(sound->mtx);
@@ -98,7 +104,7 @@ ma_result ma_sound_set_end_callback(ma_sound* sound, ma_sound_end_proc callback,
 		if (!sound->stopped) {
 			callback(userData, sound);
 		}
-	}).detach();
+	});
 
 	return MA_SUCCESS;
 }

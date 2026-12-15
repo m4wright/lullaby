@@ -35,7 +35,10 @@ class MusicService {
 	}
 	
 public:
-	MusicService(MusicRepository&& repository) : musicRepository(std::move(repository)) {}
+	MusicService(MusicRepository&& repository) : musicRepository(std::move(repository)) {
+		int savedVolume = musicRepository.getVolume();
+		player.setVolume(static_cast<float>(savedVolume) / 100.0f);
+	}
 
 	void setOnSongStatusChange(std::function<void(const SongStatus&)> callback) {
 		std::lock_guard lock(mtx);
@@ -96,9 +99,11 @@ public:
 	}
 
 	void setVolume(int volume) {
-		player.setVolume(static_cast<float>(volume) / 100.0f);
-
 		std::shared_lock lock(mtx);
+
+		player.setVolume(static_cast<float>(volume) / 100.0f);
+		musicRepository.saveVolume(volume);
+
 		onSongStatusChange(determineSongStatus());
 	}
 

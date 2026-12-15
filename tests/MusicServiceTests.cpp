@@ -100,6 +100,18 @@ TEST(MusicServiceTest, StatusTest) {
 }
 
 
+TEST(MusicServiceTest, VolumeRestoresAfterServiceRecreation) {
+	TempMusicRepository tempRepository{};
+	{
+		MusicService musicService{ MusicRepository{tempRepository.path()} };
+		musicService.setVolume(37);
+		EXPECT_EQ(37, musicService.getVolume());
+	}
+
+	MusicService restartedService{ MusicRepository{tempRepository.path()} };
+	EXPECT_EQ(37, restartedService.getVolume());
+}
+
 TEST(MusicServiceTest, VolumeStatusTest) {
 	TempMusicRepository tempRepository{};
 	MusicService musicService{ MusicRepository{tempRepository.path()} };

@@ -13,10 +13,10 @@
 
 class MusicService {
 	std::shared_mutex mtx;
-	AudioPlayer player{};
 	MusicRepository musicRepository;
 	std::optional<Song> currentSong{};
 	std::function<void(const SongStatus&)> onSongStatusChange = [](const SongStatus&) {};
+	AudioPlayer player{};
 
 	struct Helper;
 

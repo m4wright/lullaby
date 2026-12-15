@@ -64,10 +64,20 @@ namespace {
 
 struct AudioPlayer::Impl {
     AudioEngine engine{};
-    std::optional<Sound> sound{};
-    SingleThreadExecutor executor{};
     std::function<void()> callback = [] {};
     std::atomic<float> volume = 1.0f;
+    SingleThreadExecutor executor{};
+    std::optional<Sound> sound{};
+
+    ~Impl() {
+        executor.submit([this] {
+            callback = [] {};
+            if (sound) {
+                sound->stop();
+                sound.reset();
+            }
+        }).get();
+    }
 
     std::future<void> playSound(std::string path, std::function<void(void)> cb) {
         return executor.submit([this, path = std::move(path), cb = std::move(cb)] {

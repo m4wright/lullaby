@@ -22,7 +22,7 @@ void startServer(MusicService& musicService, int port, const std::string& mount_
 
 	httplib::Server server;
 
-	server.set_mount_point("/", mount_point);
+	server.set_mount_point("/", mount_point, httplib::Headers{{"Cache-Control", "no-store"}});
 
 	server.Get("/music", [&musicService](const httplib::Request&, httplib::Response& response) {
 		std::vector<Song> songs = musicService.getAllSongs();

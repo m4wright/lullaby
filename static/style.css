@@ -180,6 +180,107 @@ html, body {
     text-align: right;
 }
 
+.sleep-timer-button {
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    padding: 7px 10px;
+    background: #2a2a2a;
+    color: #fff;
+    font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.sleep-timer-button:hover,
+.sleep-timer-button.active {
+    border-color: #1db954;
+    color: #1db954;
+}
+
+.modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    justify-content: center;
+    align-items: center;
+    padding: 16px;
+    background: rgba(0, 0, 0, 0.7);
+}
+
+.modal-overlay.show {
+    display: flex;
+}
+
+.modal-content {
+    width: min(100%, 360px);
+    border: 1px solid #3a3a3a;
+    border-radius: 12px;
+    background: #202020;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.4);
+}
+
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 16px;
+    border-bottom: 1px solid #3a3a3a;
+}
+
+.modal-header h3 {
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.modal-close {
+    border: 0;
+    background: transparent;
+    color: #fff;
+    font-size: 24px;
+    cursor: pointer;
+}
+
+.modal-body {
+    display: grid;
+    gap: 14px;
+    padding: 16px;
+}
+
+.sleep-timer-status {
+    color: #ccc;
+    font-size: 14px;
+}
+
+.sleep-timer-options {
+    display: grid;
+    gap: 10px;
+}
+
+.sleep-timer-option,
+.sleep-timer-cancel {
+    border: 0;
+    border-radius: 6px;
+    padding: 12px;
+    background: #2a2a2a;
+    color: #fff;
+    font-size: 15px;
+    cursor: pointer;
+}
+
+.sleep-timer-option:hover {
+    background: #1db954;
+    color: #000;
+}
+
+.sleep-timer-cancel {
+    background: #4a2525;
+}
+
+.sleep-timer-cancel:hover {
+    background: #673030;
+}
+
 /* =========================
    CONTROLS ROW
    ========================= */

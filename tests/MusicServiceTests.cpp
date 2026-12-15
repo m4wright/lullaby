@@ -6,6 +6,8 @@
 #include <mutex>
 #include <latch>
 #include <stdexcept>
+#include <thread>
+#include <chrono>
 #include <utility>
 
 
@@ -153,4 +155,48 @@ TEST(MusicServiceTest, VolumeStatusTest) {
 	auto expectedPausedStatus = SongStatus("A", "Artist1", true, 50);
 	status = musicService.getCurrentStatus();
 	EXPECT_EQ(expectedPausedStatus, status);
+}
+
+TEST(MusicServiceTest, SleepTimerExpires) {
+	TempMusicRepository tempRepository{};
+	MusicService musicService{ MusicRepository{tempRepository.path()} };
+
+	musicService.startSleepTimer(std::chrono::seconds(1));
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+	while (musicService.getSleepTimerState().active && std::chrono::steady_clock::now() < deadline) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	}
+
+	EXPECT_FALSE(musicService.getSleepTimerState().active);
+}
+
+TEST(MusicServiceTest, SleepTimerSurvivesPlaybackActionsUntilCanceled) {
+	TempMusicRepository tempRepository{};
+	MusicService musicService{ MusicRepository{tempRepository.path()} };
+
+	musicService.startSleepTimer(std::chrono::minutes(1));
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+	SleepTimerState beforeActions = musicService.getSleepTimerState();
+	ASSERT_TRUE(beforeActions.active);
+	ASSERT_TRUE(beforeActions.remainingSeconds.has_value());
+	ASSERT_LT(beforeActions.remainingSeconds.value(), 61);
+
+	musicService.playNextSong();
+	musicService.toggle();
+	musicService.playPreviousSong();
+	EXPECT_TRUE(musicService.play("B", "Artist2"));
+
+	SleepTimerState afterActions = musicService.getSleepTimerState();
+	EXPECT_TRUE(afterActions.active);
+	ASSERT_TRUE(afterActions.remainingSeconds.has_value());
+	EXPECT_LE(afterActions.remainingSeconds.value(), beforeActions.remainingSeconds.value());
+
+	musicService.cancelSleepTimer();
+	SleepTimerState canceled = musicService.getSleepTimerState();
+	EXPECT_FALSE(canceled.active);
+	EXPECT_FALSE(canceled.remainingSeconds.has_value());
+
+	EXPECT_THROW(musicService.startSleepTimer(std::chrono::seconds(0)), std::invalid_argument);
+	EXPECT_THROW(musicService.startSleepTimer(std::chrono::seconds(7201)), std::invalid_argument);
+	EXPECT_FALSE(musicService.getSleepTimerState().active);
 }

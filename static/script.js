@@ -5,11 +5,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const nextBtn = document.getElementById('next-btn');
     const volumeSlider = document.getElementById('volume-slider');
     const volumeDisplay = document.getElementById('volume-display');
+    const sleepTimerButton = document.getElementById('sleep-timer-button');
+    const sleepTimerModal = document.getElementById('sleep-timer-modal');
+    const sleepTimerClose = document.getElementById('sleep-timer-close');
+    const sleepTimerStatus = document.getElementById('sleep-timer-status');
+    const sleepTimerCancel = document.getElementById('sleep-timer-cancel');
 
     let songs = [];
     let currentSongIndex = -1;
     let isPlaying = false;
     let currentVolume = 100;
+    let sleepTimerState = { active: false, duration_seconds: 300, remaining_seconds: null };
+    let sleepTimerUpdatedAt = Date.now();
 
     const hostPort = window.location.origin;
 
@@ -19,11 +26,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     initEventSource();
 
-    function updateNowPlayingUI(name, artist, playing, volume) {
+    function updateNowPlayingUI(name, artist, playing, volume, timerState) {
 
         isPlaying = playing;
 
         console.log("Updating now playing UI: ", { name, artist, playing });
+        updateSleepTimerUI(timerState);
 
         // Update the volume slider
         currentVolume = Math.round(volume);
@@ -44,7 +52,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function initEventSource() {
         eventSource.onmessage = (event) => {
             const message = JSON.parse(event.data);
-            updateNowPlayingUI(message.name, message.artist, message.playing, message.volume);
+            updateNowPlayingUI(message.name, message.artist, message.playing, message.volume, message.timer);
         };
     }
 
@@ -70,7 +78,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 var nowPlaying = status.now_playing;
 
-                updateNowPlayingUI(nowPlaying.name, nowPlaying.artist, nowPlaying.playing, nowPlaying.volume);
+                updateNowPlayingUI(nowPlaying.name, nowPlaying.artist, nowPlaying.playing, nowPlaying.volume, status.timer);
 
                 renderSongList();
             })
@@ -159,4 +167,115 @@ document.addEventListener('DOMContentLoaded', () => {
         volumeDisplay.textContent = volume + '%';
         setVolume(volume);
     });
+
+    function getSleepTimerRemainingSeconds() {
+        if (!sleepTimerState.active || sleepTimerState.remaining_seconds === null) {
+            return null;
+        }
+
+        const elapsed = Math.floor((Date.now() - sleepTimerUpdatedAt) / 1000);
+        return Math.max(0, sleepTimerState.remaining_seconds - elapsed);
+    }
+
+    function formatTimer(seconds) {
+        const minutes = Math.floor(seconds / 60);
+        const remainder = seconds % 60;
+        return `${minutes}:${remainder.toString().padStart(2, '0')}`;
+    }
+
+    function updateSleepTimerUI(timerState) {
+        if (!timerState) {
+            return;
+        }
+
+        sleepTimerState = timerState;
+        sleepTimerUpdatedAt = Date.now();
+        renderSleepTimer();
+    }
+
+    function renderSleepTimer() {
+        const remaining = getSleepTimerRemainingSeconds();
+        if (sleepTimerState.active && remaining !== null) {
+            sleepTimerButton.textContent = `Sleep timer ${formatTimer(remaining)}`;
+            sleepTimerButton.classList.add('active');
+            sleepTimerStatus.textContent = `Timer active — ${formatTimer(remaining)} remaining.`;
+            sleepTimerCancel.hidden = false;
+        } else {
+            sleepTimerButton.textContent = 'Sleep timer';
+            sleepTimerButton.classList.remove('active');
+            sleepTimerStatus.textContent = 'Choose when to pause playback.';
+            sleepTimerCancel.hidden = true;
+        }
+
+        document.querySelectorAll('.sleep-timer-option').forEach((option) => {
+            const duration = option.dataset.label;
+            option.textContent = sleepTimerState.active
+                ? `Restart with ${duration}`
+                : `Pause in ${duration}`;
+        });
+    }
+
+    function showSleepTimerModal() {
+        renderSleepTimer();
+        sleepTimerModal.classList.add('show');
+        sleepTimerModal.setAttribute('aria-hidden', 'false');
+    }
+
+    function hideSleepTimerModal() {
+        sleepTimerModal.classList.remove('show');
+        sleepTimerModal.setAttribute('aria-hidden', 'true');
+    }
+
+    async function startSleepTimer(seconds) {
+        const response = await fetch(`${hostPort}/timer/start?seconds=${seconds}`, { method: 'POST' });
+        if (!response.ok) {
+            throw new Error(await response.text());
+        }
+
+        updateSleepTimerUI({ active: true, duration_seconds: seconds, remaining_seconds: seconds });
+        hideSleepTimerModal();
+    }
+
+    async function cancelSleepTimer() {
+        const response = await fetch(`${hostPort}/timer`, { method: 'DELETE' });
+        if (!response.ok) {
+            throw new Error(await response.text());
+        }
+
+        updateSleepTimerUI({ active: false, duration_seconds: sleepTimerState.duration_seconds, remaining_seconds: null });
+        hideSleepTimerModal();
+    }
+
+    sleepTimerButton.addEventListener('click', showSleepTimerModal);
+    sleepTimerClose.addEventListener('click', hideSleepTimerModal);
+    sleepTimerModal.addEventListener('click', (event) => {
+        if (event.target === sleepTimerModal) {
+            hideSleepTimerModal();
+        }
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && sleepTimerModal.classList.contains('show')) {
+            hideSleepTimerModal();
+        }
+    });
+
+    document.querySelectorAll('.sleep-timer-option').forEach((option) => {
+        option.addEventListener('click', async () => {
+            try {
+                await startSleepTimer(Number(option.dataset.seconds));
+            } catch (error) {
+                sleepTimerStatus.textContent = `Could not start timer: ${error.message}`;
+            }
+        });
+    });
+
+    sleepTimerCancel.addEventListener('click', async () => {
+        try {
+            await cancelSleepTimer();
+        } catch (error) {
+            sleepTimerStatus.textContent = `Could not cancel timer: ${error.message}`;
+        }
+    });
+
+    setInterval(renderSleepTimer, 1000);
 });

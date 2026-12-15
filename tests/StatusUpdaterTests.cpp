@@ -19,17 +19,13 @@ struct MockWritableSink {
 	}
 };
 
-const static std::string expectedFirstEmptyStatus = R"(data: {"event":"message","playing":false,"volume":100}
+static std::string statusEvent(const SongStatus& status) {
+	return "data: " + to_string(status, SleepTimerState{}) + "\n\n";
+}
 
-)";
-
-const static std::string expectedCurrentStatusString = R"(data: {"artist":"Artist1","event":"message","name":"Song A","playing":true,"volume":100}
-
-)";
-
-const static std::string expectedLastStatusString = R"(data: {"artist":"Artist1","event":"message","name":"Song C","playing":true,"volume":100}
-
-)";
+const static std::string expectedFirstEmptyStatus = statusEvent(SongStatus{});
+const static std::string expectedCurrentStatusString = statusEvent(SongStatus("Song A", "Artist1", true, 100));
+const static std::string expectedLastStatusString = statusEvent(SongStatus("Song C", "Artist1", true, 100));
 
 const static std::vector<SongStatus> statuses{
 	SongStatus("Song A", "Artist1", true, 100),
@@ -50,24 +46,12 @@ const static std::vector<SongStatus> statuses{
 
 const static std::vector<std::string> statusStrings{
 	expectedFirstEmptyStatus,
-	R"(data: {"artist":"Artist1","event":"message","name":"Song A","playing":true,"volume":100}
-
-)",
-	R"(data: {"artist":"Artist1","event":"message","name":"Song A","playing":false,"volume":100}
-
-)",
-	R"(data: {"artist":"Artist1","event":"message","name":"Song A","playing":true,"volume":100}
-
-)",
-	R"(data: {"artist":"Artist1","event":"message","name":"Song A","playing":true,"volume":29}
-
-)",
-	R"(data: {"artist":"Artist1","event":"message","name":"Song A","playing":true,"volume":100}
-
-)",
-	R"(data: {"artist":"Artist2","event":"message","name":"Song B","playing":true,"volume":100}
-
-)"
+	statusEvent(statuses[0]),
+	statusEvent(statuses[1]),
+	statusEvent(statuses[2]),
+	statusEvent(statuses[3]),
+	statusEvent(statuses[4]),
+	statusEvent(statuses[5])
 };
 
 TEST(StatusUpdater, InitialStatusTest) {
@@ -92,6 +76,15 @@ TEST(StatusUpdater, WaitForUpdateTest) {
 
 	EXPECT_EQ(expectedFirstEmptyStatus, sink.messages[0]);
 	EXPECT_EQ(expectedCurrentStatusString, statusUpdater.currentStatusString());
+}
+
+TEST(StatusUpdater, TimerStateIsPublished) {
+	MusicStatusUpdater statusUpdater;
+	SleepTimerState timerState{true, 300, 300};
+
+	statusUpdater.updateStatus(SongStatus{}, timerState);
+
+	EXPECT_EQ("data: {\"event\":\"message\",\"playing\":false,\"timer\":{\"active\":true,\"duration_seconds\":300,\"remaining_seconds\":300},\"volume\":100}\n\n", statusUpdater.currentStatusString());
 }
 
 TEST(StatusUpdater, MultipleUpdatesTest) {

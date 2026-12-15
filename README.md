@@ -18,10 +18,11 @@ The UI allows you to:
 * Play or pause songs
 * Control playback from any device on the local network
 * Change the volume
+* Start a one-shot 5- or 10-minute sleep timer that pauses playback; playback controls do not reset it, and it can be canceled explicitly
 
 The playback volume is saved in the SQLite database and restored when the application restarts. A fresh database starts at 100% volume.
 
-The main UI updates in real time using **Server-Sent Events (SSE)** when a song or the volume changes.
+The main UI updates in real time using **Server-Sent Events (SSE)** when a song, the volume, or the sleep timer changes.
 
 ---
 
@@ -165,6 +166,8 @@ lullabies/
 │   │
 │   ├── SongStatus.h            # Represents playback state
 │   │                           # (playing, paused, current track, etc).
+│   │
+│   ├── SleepTimerState.h       # State shared between timer and API/UI
 │   │
 │   └── third_party/            # Embedded third-party libraries
 │       ├── httplib.h           # HTTP server library

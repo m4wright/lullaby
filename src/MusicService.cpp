@@ -1,7 +1,85 @@
 #include "MusicService.h"
 
+#include <stdexcept>
 #include <print>
 #include <vector>
+
+SleepTimerState MusicService::getSleepTimerState() const {
+	std::lock_guard lock(sleepTimerMutex);
+
+	SleepTimerState state;
+	state.durationSeconds = sleepTimerDurationSeconds;
+	if (sleepTimerDeadline) {
+		state.active = true;
+		auto remaining = std::chrono::ceil<std::chrono::seconds>(*sleepTimerDeadline - std::chrono::steady_clock::now()).count();
+		state.remainingSeconds = static_cast<int>(remaining > 0 ? remaining : 0);
+	}
+
+	return state;
+}
+
+void MusicService::startSleepTimer(std::chrono::seconds duration) {
+	if (duration < std::chrono::seconds(1) || duration > std::chrono::hours(2)) {
+		throw std::invalid_argument("Sleep timer duration must be between 1 second and 2 hours");
+	}
+
+	{
+		std::lock_guard lock(sleepTimerMutex);
+		sleepTimerDurationSeconds = static_cast<int>(duration.count());
+		sleepTimerDeadline = std::chrono::steady_clock::now() + duration;
+	}
+
+	sleepTimerChanged.notify_all();
+	publishCurrentStatus();
+}
+
+void MusicService::cancelSleepTimer() {
+	{
+		std::lock_guard lock(sleepTimerMutex);
+		sleepTimerDeadline.reset();
+	}
+
+	sleepTimerChanged.notify_all();
+	publishCurrentStatus();
+}
+
+void MusicService::publishCurrentStatus() {
+	std::function<void(const SongStatus&)> callback;
+	SongStatus status;
+	{
+		std::shared_lock lock(mtx);
+		callback = onSongStatusChange;
+		status = determineSongStatus();
+	}
+	callback(status);
+}
+
+void MusicService::runSleepTimer(std::stop_token stopToken) {
+	std::unique_lock lock(sleepTimerMutex);
+	while (!stopToken.stop_requested()) {
+		if (!sleepTimerDeadline) {
+			sleepTimerChanged.wait(lock, stopToken, [this] { return sleepTimerDeadline.has_value(); });
+			continue;
+		}
+
+		auto deadline = *sleepTimerDeadline;
+		bool timerChanged = sleepTimerChanged.wait_until(lock, stopToken, deadline, [this, deadline] {
+			return !sleepTimerDeadline || *sleepTimerDeadline != deadline;
+		});
+		if (stopToken.stop_requested()) {
+			return;
+		}
+		if (timerChanged || !sleepTimerDeadline || *sleepTimerDeadline != deadline) {
+			continue;
+		}
+
+		sleepTimerDeadline.reset();
+		lock.unlock();
+		player.pause().get();
+		publishCurrentStatus();
+		lock.lock();
+	}
+}
 
 struct MusicService::Helper {
 	static void playSong(MusicService& self, const Song& song) {

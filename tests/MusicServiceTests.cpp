@@ -5,6 +5,7 @@
 
 #include <mutex>
 #include <latch>
+#include <stdexcept>
 
 
 TEST(MusicServiceTest, Play) {
@@ -99,6 +100,14 @@ TEST(MusicServiceTest, StatusTest) {
 	EXPECT_EQ(expectedPausedStatus, status);
 }
 
+
+TEST(MusicServiceTest, InvalidVolumeLeavesCurrentVolumeUnchanged) {
+	TempMusicRepository tempRepository{};
+	MusicService musicService{ MusicRepository{tempRepository.path()} };
+
+	EXPECT_THROW(musicService.setVolume(101), std::invalid_argument);
+	EXPECT_EQ(100, musicService.getVolume());
+}
 
 TEST(MusicServiceTest, VolumeRestoresAfterServiceRecreation) {
 	TempMusicRepository tempRepository{};

@@ -25,6 +25,22 @@ TEST(Repository, FetchSongNotFound) {
     EXPECT_FALSE(songAOpt.has_value());
 }
 
+TEST(Repository, SongOperationsThrowOnDatabaseErrors) {
+    TempMusicRepository tempRepository{};
+    MusicRepository testRepository{ tempRepository.path() };
+
+    char* errorMessage = nullptr;
+    int rc = sqlite3_exec(tempRepository.db, "DROP TABLE songs;", nullptr, nullptr, &errorMessage);
+    std::string error = errorMessage ? errorMessage : "";
+    sqlite3_free(errorMessage);
+    ASSERT_EQ(SQLITE_OK, rc) << error;
+
+    EXPECT_THROW(testRepository.fetchSong("A", "Artist1"), std::runtime_error);
+    EXPECT_THROW(testRepository.addSong("New", "Artist", "/tmp/new.mp3"), std::runtime_error);
+    EXPECT_THROW(testRepository.updateSongPath("A", "Artist1", "/tmp/new.mp3"), std::runtime_error);
+    EXPECT_THROW(testRepository.deleteSong("A", "Artist1"), std::runtime_error);
+}
+
 TEST(Repository, VolumeDefaultsTo100) {
     TemporaryFile tempFile{ ".db" };
     MusicRepository freshRepository{ tempFile.path.string() };
@@ -67,9 +83,9 @@ TEST(Repository, VolumeAcceptsBoundaryValuesAndRejectsOutOfRangeValues) {
     testRepository.saveVolume(100);
     EXPECT_EQ(100, testRepository.getVolume());
 
-    EXPECT_THROW(testRepository.saveVolume(-1), std::runtime_error);
+    EXPECT_THROW(testRepository.saveVolume(-1), std::invalid_argument);
     EXPECT_EQ(100, testRepository.getVolume());
-    EXPECT_THROW(testRepository.saveVolume(101), std::runtime_error);
+    EXPECT_THROW(testRepository.saveVolume(101), std::invalid_argument);
     EXPECT_EQ(100, testRepository.getVolume());
 }
 

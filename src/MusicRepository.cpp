@@ -48,6 +48,26 @@ static void createSettingsTableIfNotExists(sqlite3* db) {
 	}
 }
 
+[[noreturn]] static void throwDatabaseError(sqlite3* db, const char* operation) {
+	throw std::runtime_error(std::string(operation) + ": " + sqlite3_errmsg(db));
+}
+
+using SqliteStatement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
+
+static SqliteStatement prepareStatement(sqlite3* db, const char* query) {
+	sqlite3_stmt* rawStmt = nullptr;
+	if (sqlite3_prepare_v2(db, query, -1, &rawStmt, nullptr) != SQLITE_OK) {
+		throwDatabaseError(db, "Failed to prepare statement");
+	}
+
+	return SqliteStatement{ rawStmt, sqlite3_finalize };
+}
+
+static void bindText(sqlite3* db, sqlite3_stmt* stmt, int index, const std::string& value) {
+	if (sqlite3_bind_text(stmt, index, value.c_str(), -1, SQLITE_STATIC) != SQLITE_OK) {
+		throwDatabaseError(db, "Failed to bind text parameter");
+	}
+}
 
 struct MusicRepository::Impl {
 	std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db{ nullptr, sqlite3_close };
@@ -74,21 +94,20 @@ struct MusicRepository::Impl {
 	}
 
 	void saveVolume(int volume) {
+		if (volume < 0 || volume > 100) {
+			throw std::invalid_argument("Volume must be between 0 and 100");
+		}
+
 		std::lock_guard lock(mtx);
 
 		const char* query = "UPDATE audio_settings SET volume = ? WHERE id = 1;";
-		sqlite3_stmt* stmt = nullptr;
+		auto stmt = prepareStatement(db.get(), query);
 
-		if (sqlite3_prepare_v2(db.get(), query, -1, &stmt, nullptr) != SQLITE_OK) {
-			throw std::runtime_error("Failed to prepare UPDATE statement");
+		if (sqlite3_bind_int(stmt.get(), 1, volume) != SQLITE_OK) {
+			throw std::runtime_error("Failed to bind volume: " + std::string(sqlite3_errmsg(db.get())));
 		}
 
-		sqlite3_bind_int(stmt, 1, volume);
-
-		int rc = sqlite3_step(stmt);
-		sqlite3_finalize(stmt);
-
-		if (rc != SQLITE_DONE) {
+		if (sqlite3_step(stmt.get()) != SQLITE_DONE) {
 			throw std::runtime_error("Failed to update volume: " + std::string(sqlite3_errmsg(db.get())));
 		}
 	}
@@ -97,44 +116,34 @@ struct MusicRepository::Impl {
 		std::lock_guard lock(mtx);
 
 		const char* query = "SELECT volume FROM audio_settings WHERE id = 1;";
-		sqlite3_stmt* stmt = nullptr;
+		auto stmt = prepareStatement(db.get(), query);
 
-		if (sqlite3_prepare_v2(db.get(), query, -1, &stmt, nullptr) != SQLITE_OK) {
-			throw std::runtime_error("Failed to prepare SELECT statement");
-		}
-
-		int rc = sqlite3_step(stmt);
-		if (rc != SQLITE_ROW) {
-			sqlite3_finalize(stmt);
+		if (sqlite3_step(stmt.get()) != SQLITE_ROW) {
 			throw std::runtime_error("Failed to retrieve volume: " + std::string(sqlite3_errmsg(db.get())));
 		}
 
-		int volume = sqlite3_column_int(stmt, 0);
-		sqlite3_finalize(stmt);
-
-		return volume;
+		return sqlite3_column_int(stmt.get(), 0);
 	}
 
 	std::optional<Song> fetchSongUnlocked(const std::string& name, const std::string& artist) const {
 		sqlite3_reset(stmt.get());
-
-		sqlite3_bind_text(stmt.get(), 1, name.c_str(), -1, SQLITE_STATIC);
-		sqlite3_bind_text(stmt.get(), 2, artist.c_str(), -1, SQLITE_STATIC);
-
-		std::optional<Song> result;
+		bindText(db.get(), stmt.get(), 1, name);
+		bindText(db.get(), stmt.get(), 2, artist);
 
 		int rc = sqlite3_step(stmt.get());
+		if (rc == SQLITE_DONE) {
+			return std::nullopt;
+		}
 		if (rc != SQLITE_ROW) {
-			return result;
+			throwDatabaseError(db.get(), "Failed to fetch song");
 		}
 
 		const char* path = reinterpret_cast<const char*>(sqlite3_column_text(stmt.get(), 2));
-
-		if (path) {
-			result.emplace(Song{ name, artist, std::string(path) });
+		if (!path) {
+			return std::nullopt;
 		}
 
-		return result;
+		return Song{ name, artist, std::string(path) };
 	}
 
 	std::optional<Song> fetchSong(const std::string& name, const std::string& artist) {
@@ -169,60 +178,41 @@ struct MusicRepository::Impl {
 	bool addSong(const std::string& name, const std::string& artist, const std::string& path) {
 		std::lock_guard lock(mtx);
 
-		// Check if song already exists (use unlocked version since we already hold the lock)
-		auto existing = fetchSongUnlocked(name, artist);
-		if (existing.has_value()) {
+		if (fetchSongUnlocked(name, artist).has_value()) {
 			return false;
 		}
 
 		const char* query = "INSERT INTO songs (name, artist, path) VALUES (?, ?, ?);";
-		char* errorMessage = nullptr;
+		auto insertStmt = prepareStatement(db.get(), query);
+		bindText(db.get(), insertStmt.get(), 1, name);
+		bindText(db.get(), insertStmt.get(), 2, artist);
+		bindText(db.get(), insertStmt.get(), 3, path);
 
-		sqlite3_stmt* stmt = nullptr;
-		if (sqlite3_prepare_v2(db.get(), query, -1, &stmt, nullptr) != SQLITE_OK) {
-			std::println("Failed to prepare INSERT statement");
-			return false;
+		int rc = sqlite3_step(insertStmt.get());
+		if (rc == SQLITE_DONE) {
+			return true;
 		}
 
-		sqlite3_bind_text(stmt, 1, name.c_str(), -1, SQLITE_STATIC);
-		sqlite3_bind_text(stmt, 2, artist.c_str(), -1, SQLITE_STATIC);
-		sqlite3_bind_text(stmt, 3, path.c_str(), -1, SQLITE_STATIC);
-
-		int rc = sqlite3_step(stmt);
-		sqlite3_finalize(stmt);
-
-		if (rc != SQLITE_DONE) {
-			std::println("Failed to insert song: {}", sqlite3_errmsg(db.get()));
+		int extendedCode = sqlite3_extended_errcode(db.get());
+		if (extendedCode == SQLITE_CONSTRAINT_PRIMARYKEY || extendedCode == SQLITE_CONSTRAINT_UNIQUE) {
 			return false;
 		}
-
-		return true;
+		throwDatabaseError(db.get(), "Failed to insert song");
 	}
 
 	bool updateSongPath(const std::string& name, const std::string& artist, const std::string& newPath) {
 		std::lock_guard lock(mtx);
 
 		const char* query = "UPDATE songs SET path = ? WHERE name = ? AND artist = ?;";
-		sqlite3_stmt* stmt = nullptr;
+		auto updateStmt = prepareStatement(db.get(), query);
+		bindText(db.get(), updateStmt.get(), 1, newPath);
+		bindText(db.get(), updateStmt.get(), 2, name);
+		bindText(db.get(), updateStmt.get(), 3, artist);
 
-		if (sqlite3_prepare_v2(db.get(), query, -1, &stmt, nullptr) != SQLITE_OK) {
-			std::println("Failed to prepare UPDATE statement");
-			return false;
+		if (sqlite3_step(updateStmt.get()) != SQLITE_DONE) {
+			throwDatabaseError(db.get(), "Failed to update song path");
 		}
 
-		sqlite3_bind_text(stmt, 1, newPath.c_str(), -1, SQLITE_STATIC);
-		sqlite3_bind_text(stmt, 2, name.c_str(), -1, SQLITE_STATIC);
-		sqlite3_bind_text(stmt, 3, artist.c_str(), -1, SQLITE_STATIC);
-
-		int rc = sqlite3_step(stmt);
-		sqlite3_finalize(stmt);
-
-		if (rc != SQLITE_DONE) {
-			std::println("Failed to update song: {}", sqlite3_errmsg(db.get()));
-			return false;
-		}
-
-		// Check if any row was actually updated
 		return sqlite3_changes(db.get()) > 0;
 	}
 
@@ -230,25 +220,14 @@ struct MusicRepository::Impl {
 		std::lock_guard lock(mtx);
 
 		const char* query = "DELETE FROM songs WHERE name = ? AND artist = ?;";
-		sqlite3_stmt* stmt = nullptr;
+		auto deleteStmt = prepareStatement(db.get(), query);
+		bindText(db.get(), deleteStmt.get(), 1, name);
+		bindText(db.get(), deleteStmt.get(), 2, artist);
 
-		if (sqlite3_prepare_v2(db.get(), query, -1, &stmt, nullptr) != SQLITE_OK) {
-			std::println("Failed to prepare DELETE statement");
-			return false;
+		if (sqlite3_step(deleteStmt.get()) != SQLITE_DONE) {
+			throwDatabaseError(db.get(), "Failed to delete song");
 		}
 
-		sqlite3_bind_text(stmt, 1, name.c_str(), -1, SQLITE_STATIC);
-		sqlite3_bind_text(stmt, 2, artist.c_str(), -1, SQLITE_STATIC);
-
-		int rc = sqlite3_step(stmt);
-		sqlite3_finalize(stmt);
-
-		if (rc != SQLITE_DONE) {
-			std::println("Failed to delete song: {}", sqlite3_errmsg(db.get()));
-			return false;
-		}
-
-		// Check if any row was actually deleted
 		return sqlite3_changes(db.get()) > 0;
 	}
 };

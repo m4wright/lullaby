@@ -101,8 +101,8 @@ public:
 	void setVolume(int volume) {
 		std::shared_lock lock(mtx);
 
-		player.setVolume(static_cast<float>(volume) / 100.0f);
 		musicRepository.saveVolume(volume);
+		player.setVolume(static_cast<float>(volume) / 100.0f);
 
 		onSongStatusChange(determineSongStatus());
 	}

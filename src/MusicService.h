@@ -5,11 +5,16 @@
 #include "Song.h"
 #include "SongStatus.h"
 
-#include <vector>
+#include "SleepTimerState.h"
+
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <optional>
 #include <shared_mutex>
-
-
+#include <stop_token>
+#include <thread>
+#include <vector>
 
 class MusicService {
 	std::shared_mutex mtx;
@@ -17,6 +22,15 @@ class MusicService {
 	std::optional<Song> currentSong{};
 	std::function<void(const SongStatus&)> onSongStatusChange = [](const SongStatus&) {};
 	AudioPlayer player{};
+
+	mutable std::mutex sleepTimerMutex;
+	std::condition_variable_any sleepTimerChanged;
+	std::optional<std::chrono::steady_clock::time_point> sleepTimerDeadline;
+	int sleepTimerDurationSeconds = 300;
+	std::jthread sleepTimerThread;
+
+	void runSleepTimer(std::stop_token stopToken);
+	void publishCurrentStatus();
 
 	struct Helper;
 
@@ -38,6 +52,14 @@ public:
 	MusicService(MusicRepository&& repository) : musicRepository(std::move(repository)) {
 		int savedVolume = musicRepository.getVolume();
 		player.setVolume(static_cast<float>(savedVolume) / 100.0f);
+		sleepTimerThread = std::jthread([this](std::stop_token stopToken) {
+			runSleepTimer(stopToken);
+		});
+	}
+
+	~MusicService() {
+		sleepTimerThread.request_stop();
+		sleepTimerChanged.notify_all();
 	}
 
 	void setOnSongStatusChange(std::function<void(const SongStatus&)> callback) {
@@ -113,4 +135,8 @@ public:
 	int getVolume() {
 		return static_cast<int>(player.getVolume() * 100.0f);
 	}
+
+	SleepTimerState getSleepTimerState() const;
+	void startSleepTimer(std::chrono::seconds duration);
+	void cancelSleepTimer();
 };

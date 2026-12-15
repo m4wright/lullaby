@@ -66,3 +66,14 @@ TEST(Serialize, SerializeSongListAndStatus_Playing) {
     EXPECT_EQ(expectedJson, to_string(songs, songStatus));
 }
 
+TEST(Serialize, SerializeSleepTimerState) {
+    SongStatus songStatus{"Song A", "Artist A", true, 32};
+    SleepTimerState timerState{true, 300, 245};
+
+    std::string expectedStatus = R"({"artist":"Artist A","event":"message","name":"Song A","playing":true,"timer":{"active":true,"duration_seconds":300,"remaining_seconds":245},"volume":32})";
+    std::string expectedMusic = R"({"now_playing":{"artist":"Artist A","event":"message","name":"Song A","playing":true,"volume":32},"songs":[{"artist":"Artist A","name":"Song A"},{"artist":"Artist A","name":"Song B"},{"artist":"Artist B","name":"Song C"}],"timer":{"active":true,"duration_seconds":300,"remaining_seconds":245}})";
+
+    EXPECT_EQ(expectedStatus, to_string(songStatus, timerState));
+    EXPECT_EQ(expectedMusic, to_string(songs, songStatus, timerState));
+}
+

@@ -16,8 +16,8 @@ static MusicStatusUpdater statusUpdater{};
 
 
 void startServer(MusicService& musicService, int port, const std::string& mount_point) {
-	musicService.setOnSongStatusChange([](const SongStatus& status) {
-		statusUpdater.updateStatus(status);
+	musicService.setOnSongStatusChange([&musicService](const SongStatus& status) {
+		statusUpdater.updateStatus(status, musicService.getSleepTimerState());
 	});
 
 	httplib::Server server;
@@ -27,16 +27,19 @@ void startServer(MusicService& musicService, int port, const std::string& mount_
 	server.Get("/music", [&musicService](const httplib::Request&, httplib::Response& response) {
 		std::vector<Song> songs = musicService.getAllSongs();
 		SongStatus status = musicService.getCurrentStatus();
+		SleepTimerState timerState = musicService.getSleepTimerState();
 
-		response.set_content(to_string(songs, status), "application/json");
+		response.set_content(to_string(songs, status, timerState), "application/json");
 	});
 
 	server.Get("/music/now-playing", [&musicService](const httplib::Request&, httplib::Response& response) {
 		SongStatus status = musicService.getCurrentStatus();
-		response.set_content(to_string(status), "application/json");
+		SleepTimerState timerState = musicService.getSleepTimerState();
+		response.set_content(to_string(status, timerState), "application/json");
 	});
 
 	server.Get("/music/subscribe/now-playing", [&musicService](const httplib::Request&, httplib::Response& response) {
+		statusUpdater.updateStatus(musicService.getCurrentStatus(), musicService.getSleepTimerState());
 		response.set_header("Content-Type", "text/event-stream");
 		response.set_header("Cache-Control", "no-cache");
 		response.set_header("Connection", "keep-alive");
@@ -112,6 +115,38 @@ void startServer(MusicService& musicService, int port, const std::string& mount_
 		musicService.setVolume(volume);
 
 		response.set_content("Changed the volume to " + volumeStr, "text/plain");
+	});
+
+	server.Post("/timer/start", [&musicService](const httplib::Request& request, httplib::Response& response) {
+		if (!request.has_param("seconds")) {
+			response.set_content("Missing required field: seconds", "text/plain");
+			response.status = 400;
+			return;
+		}
+
+		std::string secondsStr = request.get_param_value("seconds");
+		int seconds;
+		try {
+			seconds = std::stoi(secondsStr);
+		} catch (const std::exception&) {
+			response.set_content("Invalid seconds value", "text/plain");
+			response.status = 400;
+			return;
+		}
+
+		if (seconds < 1 || seconds > 7200) {
+			response.set_content("Duration must be between 1 second and 2 hours", "text/plain");
+			response.status = 400;
+			return;
+		}
+
+		musicService.startSleepTimer(std::chrono::seconds(seconds));
+		response.set_content("Sleep timer started", "text/plain");
+	});
+
+	server.Delete("/timer", [&musicService](const httplib::Request&, httplib::Response& response) {
+		musicService.cancelSleepTimer();
+		response.set_content("Sleep timer canceled", "text/plain");
 	});
 
 	server.Get("/admin/exit", [&server](const httplib::Request&, httplib::Response& response) {

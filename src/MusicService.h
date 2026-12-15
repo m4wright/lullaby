@@ -43,6 +43,9 @@ public:
 	void setOnSongStatusChange(std::function<void(const SongStatus&)> callback) {
 		std::lock_guard lock(mtx);
 		onSongStatusChange = std::move(callback);
+		if (onSongStatusChange) {
+			onSongStatusChange(determineSongStatus());
+		}
 	}
 
 	Song playNextSong() {

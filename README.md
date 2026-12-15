@@ -19,6 +19,8 @@ The UI allows you to:
 * Control playback from any device on the local network
 * Change the volume
 
+The playback volume is saved in the SQLite database and restored when the application restarts. A fresh database starts at 100% volume.
+
 The main UI updates in real time using **Server-Sent Events (SSE)** when a song or the volume changes.
 
 ---
@@ -183,7 +185,7 @@ lullabies/
 │   ├── *.cpp / *.h				# Test cases and mock implementations of miniaudio and music repository
 │
 ├── db/
-│   └── music.db                # SQLite database storing the song library
+│   └── music.db                # SQLite database storing songs and audio settings
 │
 ├── scripts/                    # Helper scripts for development and deployment
 │   ├── build_release.sh        # Builds the project using CMake

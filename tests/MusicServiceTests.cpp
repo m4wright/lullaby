@@ -6,38 +6,44 @@
 #include <mutex>
 #include <latch>
 #include <stdexcept>
+#include <utility>
 
 
 TEST(MusicServiceTest, Play) {
 	TempMusicRepository tempRepository{};
-	MusicService musicService{ MusicRepository{tempRepository.path()} };
+	MusicRepository repository{ tempRepository.path() };
+	int numSongs = static_cast<int>(repository.fetchAllSongs().size());
 	std::mutex mtx;
-
 	int numTimesStatusChangeCalled = 0;
-	int numSongs = static_cast<int>(musicService.getAllSongs().size());
 	std::latch fullSongRound{ numSongs + 1 };
+	MusicService musicService{ std::move(repository) };
 
 	musicService.setOnSongStatusChange([&](const SongStatus& status) {
 		std::lock_guard<std::mutex> lock(mtx);
 		if (numTimesStatusChangeCalled == 0) {
+			EXPECT_EQ(SongStatus(100), status);
+		}
+		else if (numTimesStatusChangeCalled == 1) {
 			auto expectedStatus = SongStatus{ "A", "Artist1", true, 100 };
 			EXPECT_EQ(expectedStatus, status);
 		}
-		else if (numTimesStatusChangeCalled == 1) {
+		else if (numTimesStatusChangeCalled == 2) {
 			auto expectedStatus = SongStatus{ "B", "Artist2", true, 100 };
 			EXPECT_EQ(expectedStatus, status);
 		}
-		else if (numTimesStatusChangeCalled == 2) {
+		else if (numTimesStatusChangeCalled == 3) {
 			auto expectedStatus = SongStatus{ "C", "Artist3", true, 100 };
 			EXPECT_EQ(expectedStatus, status);
 		}
-		else if (numTimesStatusChangeCalled == 3) {
+		else if (numTimesStatusChangeCalled == 4) {
 			auto expectedStatus = SongStatus{ "A", "Artist1", true, 100 };
 			EXPECT_EQ(expectedStatus, status);
 		}
 
 		numTimesStatusChangeCalled++;
-		fullSongRound.count_down();
+		if (numTimesStatusChangeCalled > 1 && numTimesStatusChangeCalled <= numSongs + 2) {
+			fullSongRound.count_down();
+		}
 	});
 
 	Song song = musicService.playNextSong();
@@ -46,7 +52,12 @@ TEST(MusicServiceTest, Play) {
 
 	fullSongRound.wait();
 
-	EXPECT_EQ(numSongs + 1, numTimesStatusChangeCalled);
+	{
+		std::lock_guard<std::mutex> lock(mtx);
+		EXPECT_GE(numTimesStatusChangeCalled, numSongs + 2);
+	}
+
+	musicService.toggle();
 }
 
 TEST(MusicServiceTest, ToggleTest) {
@@ -119,6 +130,13 @@ TEST(MusicServiceTest, VolumeRestoresAfterServiceRecreation) {
 
 	MusicService restartedService{ MusicRepository{tempRepository.path()} };
 	EXPECT_EQ(37, restartedService.getVolume());
+
+	std::optional<SongStatus> initialStatus;
+	restartedService.setOnSongStatusChange([&](const SongStatus& status) {
+		initialStatus = status;
+	});
+	ASSERT_TRUE(initialStatus.has_value());
+	EXPECT_EQ(SongStatus(37), initialStatus.value());
 }
 
 TEST(MusicServiceTest, VolumeStatusTest) {

@@ -28,4 +28,7 @@ public:
 	bool addSong(const std::string& name, const std::string& artist, const std::string& path);
 	bool updateSongPath(const std::string& name, const std::string& artist, const std::string& newPath);
 	bool deleteSong(const std::string& name, const std::string& artist);
+
+	void saveVolume(int volume);
+	int getVolume();
 };

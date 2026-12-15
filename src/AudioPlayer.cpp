@@ -128,7 +128,7 @@ struct AudioPlayer::Impl {
     }
 
 
-    float getVolume() {
+    float getVolume() const {
         return volume;
     }
 
